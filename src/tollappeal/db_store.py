@@ -109,6 +109,25 @@ def _build_tol_schema_statements() -> Tuple[str, ...]:
         )
         """,
         """
+        CREATE TABLE IF NOT EXISTS tol_appeal_samples (
+            tol_sample_id TEXT PRIMARY KEY,
+            tol_query TEXT NOT NULL,
+            tol_eval_at TEXT NOT NULL,
+            tol_zone TEXT NOT NULL,
+            tol_must_lane_id TEXT NOT NULL,
+            tol_note TEXT NOT NULL,
+            tol_updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS tol_publish_runs (
+            tol_batch_id TEXT PRIMARY KEY,
+            tol_status TEXT NOT NULL,
+            tol_result_json TEXT NOT NULL,
+            tol_created_at TEXT NOT NULL
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS tol_runtime_state (
             tol_state_key TEXT PRIMARY KEY,
             tol_state_json TEXT NOT NULL,
@@ -161,6 +180,8 @@ class TollAuditLedger:
             "restrictions": "tol_restriction_rules",
             "telemetry_points": "tol_telemetry_feed",
             "receipts": "tol_issued_receipts",
+            "eval_samples": "tol_appeal_samples",
+            "publish_runs": "tol_publish_runs",
         }
         counts: Dict[str, int] = {}
         for label, tbl_name in table_map.items():

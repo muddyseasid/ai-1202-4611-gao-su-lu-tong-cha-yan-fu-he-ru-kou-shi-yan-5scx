@@ -16,6 +16,7 @@
 | M5 | SRM 失衡与错误率监测 | 按双时点统计各桶样本占比卡方偏离与异常归因率。 | `src/tollappeal/srm_telemetry/contracts.py`, `src/tollappeal/srm_telemetry/guardrail_stats.py`, `src/tollappeal/srm_telemetry/service.py` | `tests/test_srm_telemetry.py` |
 | M6 | 互斥哈希分流与熔断 | 执行确定性 salted-hash 互斥层分桶并在 SRM/错误越界时熔断切回对照。 | `src/tollappeal/experiment_router/contracts.py`, `src/tollappeal/experiment_router/mutex_bucketer.py`, `src/tollappeal/experiment_router/service.py` | `tests/test_experiment_router.py` |
 | M7 | 分流熔断审计台账 | 持久化分流与熔断回执，策略升版或熔断后拒绝陈旧凭据。 | `src/tollappeal/guardrail_ledger/contracts.py`, `src/tollappeal/guardrail_ledger/exp_receipt.py`, `src/tollappeal/guardrail_ledger/service.py` | `tests/test_guardrail_ledger.py` |
+| M8 | 申诉样本签发门禁 | 签发前回放申诉样本评测候选目录，唯一可办入口丢失即拦截；幂等签发与离线线上一致。 | `src/tollappeal/release_gate/contracts.py`, `src/tollappeal/release_gate/service.py`, `src/tollappeal/lane_catalog/service.py` | `tests/test_release_gate.py` |
 
 ## 深度陷阱登记表
 
@@ -31,3 +32,6 @@
 | TRAP-50 | 监测实验分组流量配比偏斜（SRM）及异常失败率，超阈值立即触发护栏告警与熔断 | `src/tollappeal/srm_telemetry/guardrail_stats.py` | `tests/test_srm_telemetry.py::TestAppealLaneTelemetry::test_srm_guardrail_breach_detection` |
 | TRAP-53 | 上游词典、目录、禁售或遥测任一变更均推进对应世代位并向回执与审计模块实时传播 | `src/tollappeal/guardrail_ledger/service.py` | `tests/test_guardrail_ledger.py::TestAppealLaneAudit::test_edition_vector_propagation` |
 | TRAP-54 | 脏查询、空白字符或过期凭据进入请求链时优雅退化并返回清晰可观测状态，不崩溃 | `src/tollappeal/appeal_parser/service.py` | `tests/test_appeal_parser.py::TestAppealLaneLexicon::test_dirty_query_graceful_degradation` |
+| TRAP-57 | 签发前回放申诉样本：临时查验口须赶上当班，跟着改名入口一起发导致唯一可办入口搜不到时整版不签发 | `src/tollappeal/release_gate/service.py` | `tests/test_release_gate.py::TestAppealLaneReleaseGate::test_rename_loses_unique_entry_blocks_publish` |
+| TRAP-58 | 签发超时重试按批次号回放首次落定结果（签发或拦截），同一批不新增版本；重新暂存才允许再次签发 | `src/tollappeal/lane_catalog/service.py` | `tests/test_release_gate.py::TestAppealLaneReleaseGate::test_gate_pass_publish_applies_and_retry_idempotent` |
+| TRAP-59 | 门禁离线评测与线上检索共用同一批词典、可见性与召回服务实例，签发后同时刻同条件下召回与排序一致 | `src/tollappeal/pipeline.py` | `tests/test_release_gate.py::TestAppealLaneReleaseGate::test_offline_eval_matches_online_recall_after_publish` |

@@ -188,6 +188,75 @@ class TestAppealLaneEndToEnd(unittest.TestCase):
         st400, _ = self._http("POST", "/api/v1/catalog/stage", {"batch_id": "bad", "rows": "not-a-list"})
         self.assertEqual(st400, 400)
 
+    def test_http_gate_blocks_rename_and_retry_replays(self) -> None:
+        renamed = [{'item_id': 'TOL-1101', 'title': '综合费控咨询窗口 自助登记台', 'zone': '华东主线', 'code': 'GRN-AQUA-A', 'tags': ['综合费控咨询', '登记'], 'base_metric': 180.0, 'base_score': 0.91, 'exposure_pos': 1, 'is_new': False, 'window_start': '2026-01-01T00:00:00Z', 'window_end': '2027-06-01T00:00:00Z'}]
+        st, _ = self._http("POST", "/api/v1/catalog/stage", {"batch_id": "e2e-gate-1", "rows": renamed, "at": "2026-12-02T11:00:00Z"})
+        self.assertEqual(st, 200)
+
+        st_ev, ev = self._http("POST", "/api/v1/catalog/gate-eval", {"batch_id": "e2e-gate-1", "at": "2026-12-02T11:01:00Z"})
+        self.assertEqual(st_ev, 200)
+        self.assertFalse(ev["passed"])
+
+        st_blk, blk = self._http("POST", "/api/v1/catalog/publish", {"batch_id": "e2e-gate-1", "expected_generation": 1, "at": "2026-12-02T11:02:00Z"})
+        self.assertEqual(st_blk, 409)
+        self.assertTrue(blk["gate_blocked"])
+        self.assertEqual(blk["gate_report"]["failed_count"], 1)
+
+        st_ed, ed = self._http("GET", "/api/v1/editions")
+        self.assertEqual(st_ed, 200)
+        self.assertEqual(ed["editions"]["catalog"], 1)
+
+        st_retry, retry_blk = self._http("POST", "/api/v1/catalog/publish", {"batch_id": "e2e-gate-1", "expected_generation": 1, "at": "2026-12-02T11:09:00Z"})
+        self.assertEqual(st_retry, 409)
+        self.assertEqual(retry_blk["gate_report"], blk["gate_report"])
+
+    def test_http_publish_retry_returns_original_result(self) -> None:
+        rows = [{'item_id': 'TOL-1106', 'title': '鲜活水产绿通查验复核 语音补证辅助入口', 'zone': '华东主线', 'code': 'GRN-AQUA-D', 'tags': ['鲜活水产绿通查验复核', '语音', '对照组', '水产'], 'base_metric': 165.0, 'base_score': 0.9, 'exposure_pos': 2, 'is_new': True, 'arm': 'control', 'layer': 'green_entry', 'window_start': '2026-01-01T00:00:00Z', 'window_end': '2027-06-01T00:00:00Z'}]
+        self._http("POST", "/api/v1/catalog/stage", {"batch_id": "e2e-gate-2", "rows": rows, "at": "2026-12-02T11:00:00Z"})
+        st_ok, pub = self._http("POST", "/api/v1/catalog/publish", {"batch_id": "e2e-gate-2", "expected_generation": 1, "at": "2026-12-02T11:02:00Z"})
+        self.assertEqual(st_ok, 200)
+        self.assertEqual(pub["generation"], 2)
+        st_re, pub2 = self._http("POST", "/api/v1/catalog/publish", {"batch_id": "e2e-gate-2", "expected_generation": 1, "at": "2026-12-02T11:05:00Z"})
+        self.assertEqual(st_re, 200)
+        self.assertEqual(pub2, pub)
+        _, ed = self._http("GET", "/api/v1/editions")
+        self.assertEqual(ed["editions"]["catalog"], 2)
+
+    def test_http_samples_list_and_upsert(self) -> None:
+        st, smp = self._http("GET", "/api/v1/catalog/samples")
+        self.assertEqual(st, 200)
+        self.assertGreaterEqual(len(smp["samples"]), 2)
+        st_up, up = self._http(
+            "POST",
+            "/api/v1/catalog/samples",
+            {"sample_id": "APL-9001", "query": "活鱼水车申诉 水产", "eval_at": "2026-12-02T10:00:00Z", "zone": "华东主线", "must_lane_id": "TOL-1102", "at": "2026-12-02T10:30:00Z"},
+        )
+        self.assertEqual(st_up, 200)
+        self.assertEqual(up["sample_id"], "APL-9001")
+        st2, smp2 = self._http("GET", "/api/v1/catalog/samples")
+        self.assertEqual(len(smp2["samples"]), len(smp["samples"]) + 1)
+
+    def test_cli_gate_eval_and_samples(self) -> None:
+        cli_db = str(Path(self._tmp.name) / "cli_gate.sqlite3")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = run_tol_cli(["--db", cli_db, "samples"])
+        self.assertEqual(rc, 0)
+        self.assertGreaterEqual(len(json.loads(buf.getvalue())["samples"]), 2)
+
+        stage_file = Path(self._tmp.name) / "gate_rows.json"
+        stage_file.write_text(
+            json.dumps([{'item_id': 'TOL-1106', 'title': '鲜活水产绿通查验复核 语音补证辅助入口', 'zone': '华东主线', 'code': 'GRN-AQUA-D', 'tags': ['鲜活水产绿通查验复核', '语音', '对照组', '水产'], 'base_metric': 165.0, 'base_score': 0.9, 'exposure_pos': 2, 'is_new': True, 'window_start': '2026-01-01T00:00:00Z', 'window_end': '2027-06-01T00:00:00Z'}]),
+            encoding="utf-8",
+        )
+        with redirect_stdout(io.StringIO()):
+            run_tol_cli(["--db", cli_db, "stage", "--batch-id", "cli-gate-1", "--input", str(stage_file)])
+        buf2 = io.StringIO()
+        with redirect_stdout(buf2):
+            rc2 = run_tol_cli(["--db", cli_db, "gate-eval", "--batch-id", "cli-gate-1"])
+        self.assertEqual(rc2, 0)
+        self.assertTrue(json.loads(buf2.getvalue())["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

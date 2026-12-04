@@ -57,6 +57,8 @@ def load_tol_baseline_seed(
                 "tol_restriction_rules",
                 "tol_telemetry_feed",
                 "tol_issued_receipts",
+                "tol_appeal_samples",
+                "tol_publish_runs",
                 "tol_runtime_state",
             ):
                 conn.execute(f"DELETE FROM {tbl}")
@@ -171,6 +173,22 @@ def load_tol_baseline_seed(
                 ),
             )
 
+        for sample in payload.get("appeal_samples", []):
+            conn.execute(
+                "INSERT OR REPLACE INTO tol_appeal_samples "
+                "(tol_sample_id, tol_query, tol_eval_at, tol_zone, tol_must_lane_id, tol_note, tol_updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    str(sample["sample_id"]),
+                    str(sample["query"]),
+                    str(sample.get("eval_at", sample.get("at", init_at))),
+                    str(sample.get("zone", "")),
+                    str(sample["must_lane_id"]),
+                    str(sample.get("note", "")),
+                    init_at,
+                ),
+            )
+
         conn.execute(
             "INSERT OR REPLACE INTO tol_runtime_state (tol_state_key, tol_state_json, tol_updated_at) VALUES (?, ?, ?)",
             ("tol_telemetry_schema", "v2", init_at),
@@ -183,4 +201,5 @@ def load_tol_baseline_seed(
         "restriction_count": len(payload.get("restrictions", [])),
         "telemetry_count": len(payload.get("telemetry", [])),
         "grant_count": len(payload.get("grants", [])),
+        "eval_sample_count": len(payload.get("appeal_samples", [])),
     }

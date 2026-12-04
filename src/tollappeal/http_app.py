@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from tollappeal.pipeline import (
     AppealLanePipelineConflictError,
+    AppealLanePipelineReleaseGateError,
     AppealLanePipelineStaleReceiptError,
     AppealRouterPipeline,
 )
@@ -24,7 +25,10 @@ TOL_ROUTES: Tuple[Dict[str, str], ...] = (
     {"method": "POST", "path": "/api/v1/lexicon", "summary": "新增或更新词典规则并推进世代"},
     {"method": "GET", "path": "/api/v1/catalog", "summary": "列出在线主目录记录"},
     {"method": "POST", "path": "/api/v1/catalog/stage", "summary": "暂存目录变更批次并隔离坏行"},
-    {"method": "POST", "path": "/api/v1/catalog/publish", "summary": "按乐观锁签发暂存批次"},
+    {"method": "POST", "path": "/api/v1/catalog/publish", "summary": "按乐观锁签发暂存批次（先过申诉样本门禁）"},
+    {"method": "POST", "path": "/api/v1/catalog/gate-eval", "summary": "离线回放申诉样本评测暂存批次，不签发不消耗世代"},
+    {"method": "GET", "path": "/api/v1/catalog/samples", "summary": "列出签发门禁使用的申诉回归样本"},
+    {"method": "POST", "path": "/api/v1/catalog/samples", "summary": "新增或更新申诉回归样本"},
     {"method": "POST", "path": "/api/v1/catalog/restore", "summary": "按乐观锁回滚至历史目录世代"},
     {"method": "POST", "path": "/api/v1/restrictions", "summary": "设置或解除禁售/停权约束"},
     {"method": "POST", "path": "/api/v1/grants", "summary": "更新或撤销会话/文档访问授权"},
@@ -131,6 +135,13 @@ class AppealLaneRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if route == "/api/v1/catalog/samples":
+            self._send_tol_json(
+                HTTPStatus.OK,
+                {"samples": self._pipe.list_tol_eval_samples()},
+            )
+            return
+
         if route == "/api/v1/appeals":
             q_text = qs.get("q", qs.get("query", [""]))[0]
             at = qs.get("at", ["2026-12-02T10:00:00Z"])[0] or "2026-12-02T10:00:00Z"
@@ -222,6 +233,19 @@ class AppealLaneRequestHandler(BaseHTTPRequestHandler):
                 self._send_tol_json(HTTPStatus.OK, res)
                 return
 
+            if route == "/api/v1/catalog/gate-eval":
+                res = self._pipe.evaluate_tol_release_gate(
+                    batch_id=str(body.get("batch_id", "")),
+                    at=at,
+                )
+                self._send_tol_json(HTTPStatus.OK, res)
+                return
+
+            if route == "/api/v1/catalog/samples":
+                res = self._pipe.upsert_tol_eval_sample(body, at=at)
+                self._send_tol_json(HTTPStatus.OK, res)
+                return
+
             if route == "/api/v1/catalog/restore":
                 res = self._pipe.restore_tol_catalog_generation(
                     target_generation=int(body.get("target_generation", 0)),
@@ -272,6 +296,16 @@ class AppealLaneRequestHandler(BaseHTTPRequestHandler):
             )
         except AppealLanePipelineConflictError as exc:
             self._send_tol_json(HTTPStatus.CONFLICT, {"error": str(exc), "conflict": True})
+        except AppealLanePipelineReleaseGateError as exc:
+            self._send_tol_json(
+                HTTPStatus.CONFLICT,
+                {
+                    "error": str(exc),
+                    "conflict": True,
+                    "gate_blocked": True,
+                    "gate_report": exc.tol_report.serialize_tol_report(),
+                },
+            )
         except AppealLanePipelineStaleReceiptError as exc:
             self._send_tol_json(
                 HTTPStatus.CONFLICT,

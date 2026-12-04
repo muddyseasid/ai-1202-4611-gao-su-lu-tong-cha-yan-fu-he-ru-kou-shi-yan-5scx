@@ -21,6 +21,8 @@
 | `tol_restriction_rules` | 禁售/停权独立约束表（不随目录回滚覆盖） | `PRIMARY KEY (lane_id, tol_win_start)` |
 | `tol_telemetry_feed` | 双时点（采样/到达）遥测与实验观测流水 | 索引 `(lane_id, tol_sampled_at)` |
 | `tol_issued_receipts` | 已签发回执与四维世代摘要台账 | `PRIMARY KEY (tol_receipt_id)` |
+| `tol_appeal_samples` | 签发门禁申诉回归样本（含样本时刻与唯一可办入口） | `PRIMARY KEY (tol_sample_id)` |
+| `tol_publish_runs` | 签发幂等台账（批次落定结果回放，不新增版本） | `PRIMARY KEY (tol_batch_id)` |
 | `tol_runtime_state` | 授权凭据、Schema 版本与熔断开关状态 | `PRIMARY KEY (tol_state_key)` |
 
 ## 3. HTTP API 端点与状态码
@@ -31,7 +33,10 @@
 - `GET|POST /api/v1/appeals` → `200 OK`：执行主查询，返回 `routed_entries`、词典解析、可见性决策、召回轨迹、遥测摘要及绑定世代的 `receipt`。
 - `POST /api/v1/lexicon` → `200 OK` / `400 Bad Request`：写入或更新词典规则并递增 `lexicon` 世代。
 - `POST /api/v1/catalog/stage` → `200 OK`：校验待发布批次，合法行写入暂存表，非法行原样返回至 `rejected`。
-- `POST /api/v1/catalog/publish` → `200 OK` / `409 Conflict`：校验 `expected_generation` 乐观锁后签发新世代。
+- `POST /api/v1/catalog/publish` → `200 OK` / `409 Conflict`：校验 `expected_generation` 乐观锁后，先过申诉样本门禁再签发新世代；门禁拦截返回 `gate_report`；同批次重试回放首次落定结果，不新增版本。
+- `POST /api/v1/catalog/gate-eval` → `200 OK`：离线回放申诉样本评测暂存批次，只出报告，不签发也不消耗世代号。
+- `GET /api/v1/catalog/samples` → `200 OK`：列出签发门禁使用的申诉回归样本。
+- `POST /api/v1/catalog/samples` → `200 OK` / `400 Bad Request`：新增或更新申诉回归样本。
 - `POST /api/v1/catalog/restore` → `200 OK` / `409 Conflict`：按历史快照恢复主目录并继续递增目录世代号，保留独立禁售约束。
 - `POST /api/v1/restrictions` / `POST /api/v1/grants` / `POST /api/v1/telemetry` → `200 OK`：分别推进 `restriction` / `telemetry` 世代。
 - `GET /api/v1/receipts/<receipt_id>` → `200 OK`（有效） / `409 Conflict`（世代已漂移） / `404 Not Found`。
@@ -44,3 +49,5 @@
 - `python3 -m tollappeal route-appeal --query "..." [--at ...] [--zone ...]`：执行单次查询并输出结构化 JSON。
 - `python3 -m tollappeal demo-dirty`：一键演示脏查询退化、零结果轨迹与坏行隔离。
 - `python3 -m tollappeal stage / publish / restore / verify-receipt / feedback`：直接从终端验证目录发布、回滚与回执防漂移。
+- `python3 -m tollappeal gate-eval --batch-id ...`：离线回放申诉样本评测暂存批次，输出门禁报告但不签发。
+- `python3 -m tollappeal samples`：列出签发门禁使用的申诉回归样本。

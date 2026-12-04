@@ -30,5 +30,6 @@ docker compose down -v --remove-orphans
 ## 4. 常见问题排查
 
 - **409 冲突（目录发布或回滚失败）**：先请求 `GET /api/v1/editions` 获取最新 `catalog` 世代号，再填入 `expected_generation`。
+- **409 门禁拦截（`gate_blocked`）**：响应内 `gate_report.verdicts` 列出未通过的申诉样本与原因码（`TOL_UNIQUE_ENTRY_LOST` 表示改名后搜不到唯一可办入口，`TOL_UNIQUE_ENTRY_INVISIBLE` 表示临时查验口赶不上当班或被禁售）。修正批次文案后重新 `stage` 再 `publish`；可先用 `POST /api/v1/catalog/gate-eval` 离线预检。同一批次未重新暂存前重试 `publish` 只会回放首次结果。
 - **409 陈旧回执（反馈被拒）**：词典、目录、禁售约束或遥测读数之一发生过更新，需重新调用 `/api/v1/appeals` 获取新回执。
 - **SQLite 路径覆盖**：通过环境变量 `TOLLAPPEAL_DB_PATH` 或命令行 `--db` 指定独立数据文件路径。

@@ -8,9 +8,14 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from tollappeal.db_store import TollAuditLedger
 from tollappeal.appeal_parser.service import AppealLaneLexiconService
-from tollappeal.lane_catalog.service import AppealLaneCatalogConflictError, AppealLaneCatalogService
+from tollappeal.lane_catalog.service import (
+    AppealLaneCatalogConflictError,
+    AppealLaneCatalogService,
+    AppealLaneReleaseGateError,
+)
 from tollappeal.policy_freeze_gate.service import AppealLaneRestrictionService
 from tollappeal.entry_recall.service import AppealLaneRecallService
+from tollappeal.release_gate.service import AppealLaneReleaseGateService
 from tollappeal.srm_telemetry.service import AppealLaneTelemetryService
 from tollappeal.experiment_router.service import AppealLaneRankerService
 from tollappeal.guardrail_ledger.service import AppealLaneAuditService, AppealLaneStaleReceiptError
@@ -30,6 +35,8 @@ class AppealRouterPipeline:
         self.tol_telemetry = AppealLaneTelemetryService(conn)
         self.tol_ranker = AppealLaneRankerService(conn)
         self.tol_audit = AppealLaneAuditService(conn)
+        # 签发门禁与在线检索共用同一批服务实例，保证离线评测与线上召回、排序一致
+        self.tol_gate = AppealLaneReleaseGateService(conn, self.tol_lexicon, self.tol_restriction, self.tol_recall)
 
     def read_tol_status(self) -> Dict[str, Any]:
         """汇总数据库模式、表记录数、四维世代与熔断状态。"""
@@ -141,8 +148,29 @@ class AppealRouterPipeline:
         at: str,
     ) -> Dict[str, Any]:
         with self.tol_lock:
-            edition = self.tol_catalog.publish_tol_batch(batch_id, expected_generation, at)
+            edition = self.tol_catalog.publish_tol_batch(batch_id, expected_generation, at, tol_gate=self.tol_gate)
             return edition.serialize_tol_edition()
+
+    def evaluate_tol_release_gate(self, batch_id: str, at: str) -> Dict[str, Any]:
+        """离线门禁评测：只回放申诉样本出报告，不改动在线目录也不消耗世代号。"""
+        with self.tol_lock:
+            staged = self.tol_catalog.load_tol_staged_items(batch_id)
+            candidate = self.tol_catalog.preview_tol_candidate(staged)
+            report = self.tol_gate.evaluate_tol_candidate(
+                batch_id,
+                candidate,
+                self.tol_catalog.current_tol_cat_gen(),
+                at,
+            )
+            return report.serialize_tol_report()
+
+    def list_tol_eval_samples(self) -> List[Dict[str, Any]]:
+        with self.tol_lock:
+            return [s.serialize_tol_sample() for s in self.tol_gate.list_tol_samples()]
+
+    def upsert_tol_eval_sample(self, payload: Dict[str, Any], at: str) -> Dict[str, Any]:
+        with self.tol_lock:
+            return self.tol_gate.upsert_tol_sample(payload, at)
 
     def restore_tol_catalog_generation(
         self,
@@ -190,3 +218,4 @@ class AppealRouterPipeline:
 
 AppealLanePipelineConflictError = AppealLaneCatalogConflictError
 AppealLanePipelineStaleReceiptError = AppealLaneStaleReceiptError
+AppealLanePipelineReleaseGateError = AppealLaneReleaseGateError

@@ -14,6 +14,7 @@ from tollappeal.db_store import TollAuditLedger, resolve_tol_db_path
 from tollappeal.http_app import create_tol_http_server
 from tollappeal.pipeline import (
     AppealLanePipelineConflictError,
+    AppealLanePipelineReleaseGateError,
     AppealLanePipelineStaleReceiptError,
     AppealRouterPipeline,
 )
@@ -75,10 +76,16 @@ def build_tol_parser() -> argparse.ArgumentParser:
     p_stage.add_argument("--input", required=True, help="待暂存 JSON 数组文件路径")
     p_stage.add_argument("--at", default="2026-12-02T11:00:00Z", help="操作时间戳")
 
-    p_pub = sub.add_parser("publish", help="按预期世代乐观锁签发暂存批次")
+    p_pub = sub.add_parser("publish", help="按预期世代乐观锁签发暂存批次（签发前自动过申诉样本门禁）")
     p_pub.add_argument("--batch-id", required=True, help="暂存批次编号")
     p_pub.add_argument("--expected-gen", type=int, required=True, help="预期当前目录世代号")
     p_pub.add_argument("--at", default="2026-12-02T11:05:00Z", help="操作时间戳")
+
+    p_gate = sub.add_parser("gate-eval", help="离线回放申诉样本评测暂存批次，不签发也不消耗世代号")
+    p_gate.add_argument("--batch-id", required=True, help="暂存批次编号")
+    p_gate.add_argument("--at", default="2026-12-02T11:03:00Z", help="操作时间戳")
+
+    sub.add_parser("samples", help="列出签发门禁使用的申诉回归样本")
 
     p_rest = sub.add_parser("restore", help="按预期世代乐观锁回滚至历史目录快照")
     p_rest.add_argument("--target-gen", type=int, required=True, help="目标历史快照世代号")
@@ -203,6 +210,14 @@ def run_tol_cli(argv: Optional[Sequence[str]] = None) -> int:
             _print_tol_json(pipe.publish_tol_catalog_batch(ns.batch_id, ns.expected_gen, ns.at))
             return 0
 
+        if ns.command == "gate-eval":
+            _print_tol_json(pipe.evaluate_tol_release_gate(ns.batch_id, ns.at))
+            return 0
+
+        if ns.command == "samples":
+            _print_tol_json({"samples": pipe.list_tol_eval_samples()})
+            return 0
+
         if ns.command == "restore":
             _print_tol_json(pipe.restore_tol_catalog_generation(ns.target_gen, ns.expected_gen, ns.at))
             return 0
@@ -216,6 +231,9 @@ def run_tol_cli(argv: Optional[Sequence[str]] = None) -> int:
             _print_tol_json(pipe.submit_tol_feedback(ns.receipt_id, ns.note, ns.at))
             return 0
 
+        return 2
+    except AppealLanePipelineReleaseGateError as exc:
+        _print_tol_json({"error": str(exc), "gate_blocked": True, "gate_report": exc.tol_report.serialize_tol_report()})
         return 2
     except (AppealLanePipelineConflictError, AppealLanePipelineStaleReceiptError, ValueError) as exc:
         _print_tol_json({"error": str(exc)})

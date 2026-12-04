@@ -127,6 +127,30 @@
       "layer": "green_entry",
       "window_start": "2026-01-01T00:00:00Z",
       "window_end": "2027-06-01T00:00:00Z"
+    },
+    {
+      "item_id": "TOL-1201",
+      "title": "高原菌菇绿通临时查验口 移动查验车道",
+      "zone": "西南山区",
+      "code": "GRN-TEMP-M",
+      "tags": [
+        "高原菌菇绿通临时查验口",
+        "临时查验口",
+        "菌菇",
+        "移动查验"
+      ],
+      "base_metric": 240.0,
+      "base_score": 0.88,
+      "exposure_pos": 1,
+      "is_new": true,
+      "arm": "control",
+      "layer": "green_entry",
+      "window_start": "2026-12-01T00:00:00Z",
+      "window_end": "2026-12-20T00:00:00Z",
+      "extra_meta": {
+        "temp_inspection": true,
+        "shift_label": "冬季菌菇当班"
+      }
     }
   ],
   "restrictions": [
@@ -171,6 +195,24 @@
       "arm": "treatment",
       "exposures": 900,
       "failures": 120
+    }
+  ],
+  "appeal_samples": [
+    {
+      "sample_id": "APL-1001",
+      "query": "活鱼水车申诉 水产",
+      "eval_at": "2026-12-02T10:00:00Z",
+      "zone": "华东主线",
+      "must_lane_id": "TOL-1101",
+      "note": "华东水产快审唯一可办入口回归"
+    },
+    {
+      "sample_id": "APL-1002",
+      "query": "高原菌菇临时查验 申诉",
+      "eval_at": "2026-12-05T09:00:00Z",
+      "zone": "西南山区",
+      "must_lane_id": "TOL-1201",
+      "note": "偏远站临时查验口当班时段唯一可办入口回归"
     }
   ],
   "queries": {
